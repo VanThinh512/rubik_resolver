@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Rubik 3D</title>
+  <style>
+    html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#202025; }
+    canvas { display:block; width:100%; height:100%; touch-action:none; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.158.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'https://unpkg.com/three@0.158.0/examples/jsm/controls/OrbitControls.js';
+
+    const canvas = document.createElement('canvas');
+    canvas.id = 'c';
+    document.body.appendChild(canvas);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x202025);
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(6,6,9);
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0,0,0);
+    controls.minDistance = 4;
+    controls.maxDistance = 12;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.8);
+    dl.position.set(5,10,7); scene.add(dl);
+
+    const cubeRoot = new THREE.Group();
+    scene.add(cubeRoot);
+    const spacing = 1.1;
+    cubeRoot.scale.setScalar(0.8);
+
+    function faceColor(name){
+      switch(name){
+        case 'U': return 0xffff00; // yellow
+        case 'D': return 0xffffff; // white
+        case 'L': return 0x0000ff; // blue
+        case 'R': return 0xff0000; // red
+        case 'F': return 0x00ff00; // green
+        case 'B': return 0xff8000; // orange
+        default: return 0x111111;
+      }
+    }
+
+    function cubeletMaterials(){
+      const mats = [];
+      mats.push(new THREE.MeshLambertMaterial({ color: faceColor('R') }));
+      mats.push(new THREE.MeshLambertMaterial({ color: faceColor('L') }));
+      mats.push(new THREE.MeshLambertMaterial({ color: faceColor('U') }));
+      mats.push(new THREE.MeshLambertMaterial({ color: faceColor('D') }));
+      mats.push(new THREE.MeshLambertMaterial({ color: faceColor('F') }));
+      mats.push(new THREE.MeshLambertMaterial({ color: faceColor('B') }));
+      return mats;
+    }
+
+    const geom = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+    for(let z=0; z<3; z++){
+      for(let y=0; y<3; y++){
+        for(let x=0; x<3; x++){
+          const cube = new THREE.Mesh(geom, cubeletMaterials());
+          cube.position.set((x-1)*spacing, (y-1)*spacing, (z-1)*spacing);
+          cubeRoot.add(cube);
+        }
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let picked = null;
+    let layerGroup = null;
+    let dragAxis = null;
+
+    function setPointer(ev){
+      const rect = renderer.domElement.getBoundingClientRect();
+      const x = (ev.clientX - rect.left) / rect.width;
+      const y = (ev.clientY - rect.top) / rect.height;
+      pointer.set(x * 2 - 1, -(y * 2 - 1));
+    }
+
+    function onPointerDown(ev){
+      setPointer(ev);
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(cubeRoot.children, true);
+      picked = intersects.length ? intersects[0].object : null;
+      controls.enabled = !picked;
+    }
+
+    function onPointerMove(ev){
+      if(!picked){
+        controls.enabled = true;
+        return;
+      }
+      const dx = ev.movementX || 0;
+      const dy = ev.movementY || 0;
+      if(!layerGroup){
+        dragAxis = Math.abs(dx) >= Math.abs(dy) ? 'y' : 'x';
+        layerGroup = new THREE.Group();
+        scene.add(layerGroup);
+        if(dragAxis === 'y'){
+          const val = picked.position.y;
+          layerGroup.position.set(0,val,0);
+          cubeRoot.children.forEach(o=>{ if(Math.abs(o.position.y - val) < spacing*0.5) layerGroup.attach(o); });
+        }else{
+          const val = picked.position.x;
+          layerGroup.position.set(val,0,0);
+          cubeRoot.children.forEach(o=>{ if(Math.abs(o.position.x - val) < spacing*0.5) layerGroup.attach(o); });
+        }
+      }
+      if(dragAxis === 'y') layerGroup.rotation.y += -dx * 0.01; else layerGroup.rotation.x += dy * 0.01;
+    }
+
+    function onPointerUp(){
+      if(layerGroup){
+        const q = Math.PI/2;
+        if(dragAxis === 'y'){
+          const a = layerGroup.rotation.y; layerGroup.rotation.y = Math.round(a/q)*q;
+        }else{
+          const a = layerGroup.rotation.x; layerGroup.rotation.x = Math.round(a/q)*q;
+        }
+        const children = [...layerGroup.children];
+        children.forEach(o=> cubeRoot.attach(o));
+        scene.remove(layerGroup);
+        layerGroup = null; picked = null; dragAxis = null;
+      }
+      controls.enabled = true;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointerleave', onPointerUp);
+
+    function onResize(){
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', onResize);
+
+    function animate(){
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</head>
+<body>
+</body>
+</html>
+</body>
+</html>
