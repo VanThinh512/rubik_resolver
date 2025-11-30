@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <title>Rubik 3D</title>
+  <!-- Base not used; assets served from local HTTP server at 127.0.0.1:33033 -->
   <style>
     html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#202025; }
     canvas { display:block; width:100%; height:100%; touch-action:none; }
@@ -17,7 +18,10 @@
   </script>
   <script type="module">
     import * as THREE from 'three';
-    import { OrbitControls } from 'https://unpkg.com/three@0.158.0/examples/jsm/controls/OrbitControls.js';
+    const ControlsMod = await import('https://unpkg.com/three@0.158.0/examples/jsm/controls/OrbitControls.js').catch(()=>null);
+    const LoaderMod = await import('https://unpkg.com/three@0.158.0/examples/jsm/loaders/GLTFLoader.js').catch(()=>null);
+    const OrbitControls = ControlsMod ? ControlsMod.OrbitControls : null;
+    const GLTFLoader = LoaderMod ? LoaderMod.GLTFLoader : null;
 
     const canvas = document.createElement('canvas');
     canvas.id = 'c';
@@ -27,15 +31,15 @@
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x202025);
     const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera.position.set(6,6,9);
+    camera.position.set(8,8,12);
     renderer.setPixelRatio(window.devicePixelRatio || 1);
     renderer.setSize(window.innerWidth, window.innerHeight);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const controls = OrbitControls ? new OrbitControls(camera, renderer.domElement) : { enabled:true, update(){}, target:new THREE.Vector3(), minDistance:0, maxDistance:Infinity };
     controls.enableDamping = true;
     controls.target.set(0,0,0);
-    controls.minDistance = 4;
-    controls.maxDistance = 12;
+    controls.minDistance = 4.5;
+    controls.maxDistance = 14;
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.4));
     const dl = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -43,19 +47,47 @@
 
     const cubeRoot = new THREE.Group();
     scene.add(cubeRoot);
-    const spacing = 1.1;
-    cubeRoot.scale.setScalar(0.8);
+    const spacing = 1.0;
+    cubeRoot.scale.setScalar(0.75);
 
     function faceColor(name){
       switch(name){
-        case 'U': return 0xffff00; // yellow
-        case 'D': return 0xffffff; // white
-        case 'L': return 0x0000ff; // blue
-        case 'R': return 0xff0000; // red
-        case 'F': return 0x00ff00; // green
-        case 'B': return 0xff8000; // orange
+        case 'U': return 0xffffff; // Up = white
+        case 'D': return 0xffff00; // Down = yellow
+        case 'F': return 0x00ff00; // Front = green
+        case 'B': return 0x0000ff; // Back = blue
+        case 'R': return 0xff0000; // Right = red
+        case 'L': return 0xff8000; // Left = orange
         default: return 0x111111;
       }
+    }
+
+    function addStickers(cell){
+      const size = 0.94;
+      const d = 0.501;
+      const make = (axis, sign, color)=>{
+        const geom = new THREE.PlaneGeometry(size, size);
+        const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+        const m = new THREE.Mesh(geom, mat);
+        if(axis==='x'){
+          m.rotation.y = sign>0 ? -Math.PI/2 : Math.PI/2;
+          m.position.set(sign*d, 0, 0);
+        }else if(axis==='y'){
+          m.rotation.x = sign>0 ? Math.PI/2 : -Math.PI/2;
+          m.position.set(0, sign*d, 0);
+        }else{
+          if(sign<0) m.rotation.y = Math.PI;
+          m.position.set(0, 0, sign*d);
+        }
+        m.renderOrder = 10;
+        cell.add(m);
+      };
+      make('x', +1, faceColor('R'));
+      make('x', -1, faceColor('L'));
+      make('y', +1, faceColor('U'));
+      make('y', -1, faceColor('D'));
+      make('z', +1, faceColor('F'));
+      make('z', -1, faceColor('B'));
     }
 
     function cubeletMaterials(){
@@ -69,22 +101,94 @@
       return mats;
     }
 
-    const geom = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+    // TẠM THỜI TẮT GLB - DÙNG CUBE THƯỜNG ĐỂ TEST
+    console.log('=== USING SIMPLE CUBES FOR TESTING - GLB DISABLED ===');
+    
+    // Dùng cube thường thay vì GLB
+    // Dùng cube thường thay vì GLB - rename geom để tránh redeclare
+    const testGeom = new THREE.BoxGeometry(0.98, 0.98, 0.98);
     for(let z=0; z<3; z++){
       for(let y=0; y<3; y++){
         for(let x=0; x<3; x++){
-          const cube = new THREE.Mesh(geom, cubeletMaterials());
+          const cube = new THREE.Mesh(testGeom, [
+            new THREE.MeshLambertMaterial({ color: faceColor('R') }), // +X
+            new THREE.MeshLambertMaterial({ color: faceColor('L') }), // -X
+            new THREE.MeshLambertMaterial({ color: faceColor('U') }), // +Y
+            new THREE.MeshLambertMaterial({ color: faceColor('D') }), // -Y
+            new THREE.MeshLambertMaterial({ color: faceColor('F') }), // +Z
+            new THREE.MeshLambertMaterial({ color: faceColor('B') }), // -Z
+          ]);
           cube.position.set((x-1)*spacing, (y-1)*spacing, (z-1)*spacing);
           cubeRoot.add(cube);
+          console.log(`Created simple cube at (${(x-1)*spacing},${(y-1)*spacing},${(z-1)*spacing})`);
         }
       }
     }
+    
+    // Code GLB cũ - TẠM THỜI TẮT
+    /*
+    const ASSET_BASE = 'http://127.0.0.1:33033';
+    if (GLTFLoader) {
+      const loader = new GLTFLoader();
+      let idx = 1;
+      for(let z=0; z<3; z++){
+        for(let y=0; y<3; y++){
+          for(let x=0; x<3; x++){
+            const url = `${ASSET_BASE}/assets/models/cubelets/cube${idx++}.glb`;
+            loader.load(url, (gltf)=>{
+              const obj = gltf.scene;
+              const cell = new THREE.Group();
+              const target = 0.98;
+              const box1 = new THREE.Box3().setFromObject(obj);
+              const size1 = new THREE.Vector3();
+              box1.getSize(size1);
+              const maxDim = Math.max(size1.x, size1.y, size1.z) || 1;
+              const s = target / maxDim;
+              obj.scale.setScalar(s);
+              const box2 = new THREE.Box3().setFromObject(obj);
+              const center2 = new THREE.Vector3();
+              box2.getCenter(center2);
+              obj.position.sub(center2);
+              cell.position.set((x-1)*spacing, (y-1)*spacing, (z-1)*spacing);
+              cell.add(obj);
+              addStickers(cell);
+              cubeRoot.add(cell);
+            }, undefined, (e)=>{
+              console.warn('GLB load error', e);
+            });
+          }
+        }
+      }
+    } else {*/
+      const geom = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+      for(let z=0; z<3; z++){
+        for(let y=0; y<3; y++){
+          for(let x=0; x<3; x++){
+            const cube = new THREE.Mesh(testGeom, [
+              new THREE.MeshLambertMaterial({ color: faceColor('R') }), // +X
+              new THREE.MeshLambertMaterial({ color: faceColor('L') }), // -X
+              new THREE.MeshLambertMaterial({ color: faceColor('U') }), // +Y
+              new THREE.MeshLambertMaterial({ color: faceColor('D') }), // -Y
+              new THREE.MeshLambertMaterial({ color: faceColor('F') }), // +Z
+              new THREE.MeshLambertMaterial({ color: faceColor('B') }), // -Z
+            ]);
+            cube.position.set((x-1)*spacing, (y-1)*spacing, (z-1)*spacing);
+            cubeRoot.add(cube);
+          }
+        }
+      }
+
+
+
+
+
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let picked = null;
     let layerGroup = null;
-    let dragAxis = null;
+    let dragAxis = null; // 'x' | 'y' | 'z'
+    let faceAxis = null; // clicked face normal axis
 
     function setPointer(ev){
       const rect = renderer.domElement.getBoundingClientRect();
@@ -93,11 +197,30 @@
       pointer.set(x * 2 - 1, -(y * 2 - 1));
     }
 
+    function axisFromFace(inter){
+      if(!inter || !inter.face) return null;
+      const n = inter.face.normal.clone();
+      const nm = new THREE.Matrix3().getNormalMatrix(inter.object.matrixWorld);
+      n.applyMatrix3(nm).normalize();
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      if(ax >= ay && ax >= az) return 'x';
+      if(ay >= ax && ay >= az) return 'y';
+      return 'z';
+    }
+
     function onPointerDown(ev){
       setPointer(ev);
       raycaster.setFromCamera(pointer, camera);
       const intersects = raycaster.intersectObjects(cubeRoot.children, true);
-      picked = intersects.length ? intersects[0].object : null;
+      let obj = intersects.length ? intersects[0].object : null;
+      if(obj){
+        while(obj.parent && obj.parent !== cubeRoot){ obj = obj.parent; }
+        picked = obj;
+        faceAxis = axisFromFace(intersects[0]) || faceAxis;
+        dragAxis = null; // Reset drag axis
+      }else{
+        picked = null;
+      }
       controls.enabled = !picked;
     }
 
@@ -108,35 +231,304 @@
       }
       const dx = ev.movementX || 0;
       const dy = ev.movementY || 0;
-      if(!layerGroup){
-        dragAxis = Math.abs(dx) >= Math.abs(dy) ? 'y' : 'x';
-        layerGroup = new THREE.Group();
-        scene.add(layerGroup);
-        if(dragAxis === 'y'){
-          const val = picked.position.y;
-          layerGroup.position.set(0,val,0);
-          cubeRoot.children.forEach(o=>{ if(Math.abs(o.position.y - val) < spacing*0.5) layerGroup.attach(o); });
-        }else{
-          const val = picked.position.x;
-          layerGroup.position.set(val,0,0);
-          cubeRoot.children.forEach(o=>{ if(Math.abs(o.position.x - val) < spacing*0.5) layerGroup.attach(o); });
+      
+      // Xác định tầng và trục xoay theo chuẩn Rubik
+      let sliceAxis = null; // 'x', 'y', 'z'
+      let sliceValue = null; // -1, 0, +1
+      let rotationAxis = null; // 'x', 'y', 'z'
+      
+      // Dựa vào mặt được click và hướng kéo để xác định tầng cần xoay
+      if(faceAxis === 'z') { // Click mặt F/B (trước/sau)
+        if(Math.abs(dy) >= Math.abs(dx)) { 
+          // Kéo lên/xuống -> xoay tầng L/M/R
+          sliceAxis = 'x';
+          sliceValue = Math.round(picked.position.x / spacing);
+          rotationAxis = 'x';
+          console.log(`Dragging UP/DOWN on F/B face -> ${sliceAxis}=${sliceValue} axis`);
+        } else { 
+          // Kéo trái/phải -> xoay tầng U/E/D
+          sliceAxis = 'y';
+          sliceValue = Math.round(picked.position.y / spacing);
+          rotationAxis = 'y';
+          console.log(`Dragging LEFT/RIGHT on F/B face -> ${sliceAxis}=${sliceValue} axis`);
+        }
+      } else if(faceAxis === 'x') { // Click mặt L/R (trái/phải)
+        if(Math.abs(dy) >= Math.abs(dx)) { 
+          // Kéo lên/xuống -> xoay tầng F/S/B
+          sliceAxis = 'z';
+          sliceValue = Math.round(picked.position.z / spacing);
+          rotationAxis = 'z';
+          console.log(`Dragging UP/DOWN on L/R face -> ${sliceAxis}=${sliceValue} axis`);
+        } else { 
+          // Kéo trái/phải -> xoay tầng U/E/D
+          sliceAxis = 'y';
+          sliceValue = Math.round(picked.position.y / spacing);
+          rotationAxis = 'y';
+          console.log(`Dragging LEFT/RIGHT on L/R face -> ${sliceAxis}=${sliceValue} axis`);
+        }
+      } else { // Click mặt U/D (trên/dưới)
+        if(Math.abs(dx) >= Math.abs(dy)) { 
+          // Kéo trái/phải -> xoay tầng L/M/R
+          sliceAxis = 'x';
+          sliceValue = Math.round(picked.position.x / spacing);
+          rotationAxis = 'x';
+          console.log(`Dragging LEFT/RIGHT on U/D face -> ${sliceAxis}=${sliceValue} axis`);
+        } else { 
+          // Kéo lên/xuống -> xoay tầng F/S/B
+          sliceAxis = 'z';
+          sliceValue = Math.round(picked.position.z / spacing);
+          rotationAxis = 'z';
+          console.log(`Dragging UP/DOWN on U/D face -> ${sliceAxis}=${sliceValue} axis`);
         }
       }
-      if(dragAxis === 'y') layerGroup.rotation.y += -dx * 0.01; else layerGroup.rotation.x += dy * 0.01;
+
+      if(!layerGroup){
+        // Force validate toàn bộ positions về grid chuẩn trước khi chọn tầng
+        console.log('=== VALIDATING ALL CUBE POSITIONS ===');
+        cubeRoot.children.forEach(o => {
+          const original = o.position.clone();
+          o.position.x = Math.max(-1, Math.min(1, Math.round(o.position.x / spacing))) * spacing;
+          o.position.y = Math.max(-1, Math.min(1, Math.round(o.position.y / spacing))) * spacing;
+          o.position.z = Math.max(-1, Math.min(1, Math.round(o.position.z / spacing))) * spacing;
+          if(!original.equals(o.position)) {
+            console.log(`Fixed cube position: ${original.x},${original.y},${original.z} -> ${o.position.x},${o.position.y},${o.position.z}`);
+          }
+        });
+        
+        layerGroup = new THREE.Group();
+        scene.add(layerGroup);
+        
+        // Di chuyển group đến vị trí tầng cần xoay
+        if(sliceAxis === 'x') layerGroup.position.set(sliceValue*spacing,0,0);
+        if(sliceAxis === 'y') layerGroup.position.set(0,sliceValue*spacing,0);
+        if(sliceAxis === 'z') layerGroup.position.set(0,0,sliceValue*spacing);
+        
+        // Chọn các cube thuộc tầng cần xoay
+        let selectedCubes = [];
+        let allPositions = [];
+        let targetPositions = []; // Debug: các vị trí đúng lẽ ra phải được chọn
+        
+        // Tính toán các vị trí đúng cho tầng này
+        for(let x=-1; x<=1; x++) {
+          for(let y=-1; y<=1; y++) {
+            for(let z=-1; z<=1; z++) {
+              if(sliceAxis === 'x' && x === sliceValue) targetPositions.push({x,y,z});
+              if(sliceAxis === 'y' && y === sliceValue) targetPositions.push({x,y,z});
+              if(sliceAxis === 'z' && z === sliceValue) targetPositions.push({x,y,z});
+            }
+          }
+        }
+        
+        console.log(`=== DEBUG: Looking for ${sliceAxis}=${sliceValue} ===`);
+        console.log(`Target positions:`, targetPositions.map(p => `(${p.x},${p.y},${p.z})`).join(', '));
+        
+        cubeRoot.children.forEach((o, index)=>{ 
+          const oValue = Math.round(o.position[sliceAxis] / spacing);
+          const posStr = `(${o.position.x.toFixed(2)},${o.position.y.toFixed(2)},${o.position.z.toFixed(2)})`;
+          const match = oValue === sliceValue ? '✓ MATCH' : '✗ no match';
+          console.log(`Cube ${index}: ${posStr} -> ${sliceAxis}=${oValue} ${match}`);
+          
+          allPositions.push({pos: o.position.clone(), value: oValue, axis: sliceAxis});
+          if(oValue === sliceValue) {
+            selectedCubes.push(o);
+            layerGroup.attach(o); 
+          }
+        });
+        
+        console.log(`Selected ${selectedCubes.length} cubes:`, selectedCubes.map(c => `(${c.position.x},${c.position.y},${c.position.z})`));
+        
+        // Lưu thông tin để xoay đúng trục
+        layerGroup.userData = { rotationAxis, sliceAxis, sliceValue };
+      }
+      
+      const limit = Math.PI/2 - 0.001;
+      const { rotationAxis: axis } = layerGroup.userData;
+      
+      // Reset rotation nếu vượt quá giới hạn
+      if(axis === 'y') {
+        const current = layerGroup.rotation.y;
+        let a = current + (dx) * 0.01; 
+        a = Math.max(-limit, Math.min(limit, a)); 
+        layerGroup.rotation.y = a;
+        console.log(`Rotating Y axis: dx=${dx}, current=${current}, newAngle=${a}`);
+      } else if(axis === 'x') {
+        const current = layerGroup.rotation.x;
+        let a = current + (dy) * 0.01; 
+        a = Math.max(-limit, Math.min(limit, a)); 
+        layerGroup.rotation.x = a;
+        console.log(`Rotating X axis: dy=${dy}, current=${current}, newAngle=${a}`);
+      } else {
+        const current = layerGroup.rotation.z;
+        let a = current + (dy) * 0.01; 
+        a = Math.max(-limit, Math.min(limit, a)); 
+        layerGroup.rotation.z = a;
+        console.log(`Rotating Z axis: dy=${dy}, current=${current}, newAngle=${a}`);
+      }
+    }
+
+    function resetRubikToSolved(){
+      console.log('=== EMERGENCY RESET TO SOLVED STATE ===');
+      
+      // Xóa tất cả cube hiện tại
+      while(cubeRoot.children.length > 0) {
+        cubeRoot.remove(cubeRoot.children[0]);
+      }
+      
+      // Tạo lại 27 cube ở vị trí chuẩn - DÙNG CUBE THƯỜNG, KHÔNG DÙNG GLB
+      for(let x=-1; x<=1; x++) {
+        for(let y=-1; y<=1; y++) {
+          for(let z=-1; z<=1; z++) {
+            const geom = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+            const cube = new THREE.Mesh(geom, [
+              new THREE.MeshLambertMaterial({ color: faceColor('R') }), // +X
+              new THREE.MeshLambertMaterial({ color: faceColor('L') }), // -X
+              new THREE.MeshLambertMaterial({ color: faceColor('U') }), // +Y
+              new THREE.MeshLambertMaterial({ color: faceColor('D') }), // -Y
+              new THREE.MeshLambertMaterial({ color: faceColor('F') }), // +Z
+              new THREE.MeshLambertMaterial({ color: faceColor('B') }), // -Z
+            ]);
+            
+            // ĐẢM BẢO position chuẩn
+            cube.position.set(x*spacing, y*spacing, z*spacing);
+            cubeRoot.add(cube);
+            
+            // DEBUG: Kiểm tra position
+            console.log(`Created cube at (${x*spacing},${y*spacing},${z*spacing})`);
+          }
+        }
+      }
+      
+      console.log(`Reset complete: ${cubeRoot.children.length} cubes created`);
+    }
+
+    function validateCubePositions(){
+      // Kiểm tra và fix position cho tất cả cube
+      cubeRoot.children.forEach(o => {
+        let needsFix = false;
+        ['x', 'y', 'z'].forEach(axis => {
+          const current = o.position[axis] / spacing;
+          const rounded = Math.max(-1, Math.min(1, Math.round(current)));
+          if(Math.abs(current - rounded) > 0.01) {
+            needsFix = true;
+            o.position[axis] = rounded * spacing;
+          }
+        });
+        if(needsFix) console.log('Fixed cube position:', o.position);
+      });
+      
+      // Kiểm tra có đủ 27 cube không
+      console.log(`Total cubes: ${cubeRoot.children.length}`);
+      
+      // Kiểm tra duplicate positions
+      const positions = new Set();
+      let duplicates = 0;
+      cubeRoot.children.forEach(o => {
+        const posKey = `${o.position.x},${o.position.y},${o.position.z}`;
+        if(positions.has(posKey)) {
+          duplicates++;
+          console.log('Duplicate position found:', posKey);
+        }
+        positions.add(posKey);
+      });
+      
+      if(duplicates > 0) {
+        console.error(`Found ${duplicates} duplicate positions!`);
+        resetRubikToSolved(); // Tự động reset nếu có duplicate
+        return;
+      }
+      
+      // Kiểm tra missing positions
+      const expectedPositions = new Set();
+      for(let x=-1; x<=1; x++) {
+        for(let y=-1; y<=1; y++) {
+          for(let z=-1; z<=1; z++) {
+            expectedPositions.add(`${x*spacing},${y*spacing},${z*spacing}`);
+          }
+        }
+      }
+      
+      const missing = [];
+      expectedPositions.forEach(pos => {
+        if(!positions.has(pos)) missing.push(pos);
+      });
+      
+      if(missing.length > 0) {
+        console.error('Missing positions:', missing);
+        resetRubikToSolved(); // Tự động reset nếu có missing
+      }
     }
 
     function onPointerUp(){
       if(layerGroup){
+        const { rotationAxis, sliceAxis, sliceValue } = layerGroup.userData;
+        
+        // Snap về góc chuẩn gần nhất: -90°, 0°, +90°
         const q = Math.PI/2;
-        if(dragAxis === 'y'){
-          const a = layerGroup.rotation.y; layerGroup.rotation.y = Math.round(a/q)*q;
+        let snappedAngle = 0;
+        
+        if(rotationAxis === 'y'){
+          const a = layerGroup.rotation.y; 
+          snappedAngle = Math.round(a/q)*q;
+          layerGroup.rotation.y = snappedAngle;
+        }else if(rotationAxis === 'x'){
+          const a = layerGroup.rotation.x; 
+          snappedAngle = Math.round(a/q)*q;
+          layerGroup.rotation.x = snappedAngle;
         }else{
-          const a = layerGroup.rotation.x; layerGroup.rotation.x = Math.round(a/q)*q;
+          const a = layerGroup.rotation.z; 
+          snappedAngle = Math.round(a/q)*q;
+          layerGroup.rotation.z = snappedAngle;
         }
+        
+        console.log(`Snapped rotation: ${rotationAxis} axis, angle=${(snappedAngle * 180 / Math.PI).toFixed(0)}°`);
+        
         const children = [...layerGroup.children];
-        children.forEach(o=> cubeRoot.attach(o));
+        
+        // Áp dụng rotation matrix đúng theo chuẩn Rubik
+        children.forEach(o=> { 
+          // Lấy vị trí local trong group
+          const localPos = o.position.clone();
+          
+          // Áp dụng rotation matrix theo trục với góc đã snap
+          let newPos = new THREE.Vector3();
+          
+          if(rotationAxis === 'x') {
+            // Xoay quanh trục X: (x,y,z) -> (x, y*cos - z*sin, y*sin + z*cos)
+            newPos.x = localPos.x;
+            newPos.y = localPos.y * Math.cos(snappedAngle) - localPos.z * Math.sin(snappedAngle);
+            newPos.z = localPos.y * Math.sin(snappedAngle) + localPos.z * Math.cos(snappedAngle);
+          } else if(rotationAxis === 'y') {
+            // Xoay quanh trục Y: (x,y,z) -> (x*cos + z*sin, y, -x*sin + z*cos)
+            newPos.x = localPos.x * Math.cos(snappedAngle) + localPos.z * Math.sin(snappedAngle);
+            newPos.y = localPos.y;
+            newPos.z = -localPos.x * Math.sin(snappedAngle) + localPos.z * Math.cos(snappedAngle);
+          } else {
+            // Xoay quanh trục Z: (x,y,z) -> (x*cos - y*sin, x*sin + y*cos, z)
+            newPos.x = localPos.x * Math.cos(snappedAngle) - localPos.y * Math.sin(snappedAngle);
+            newPos.y = localPos.x * Math.sin(snappedAngle) + localPos.y * Math.cos(snappedAngle);
+            newPos.z = localPos.z;
+          }
+          
+          // Cộng thêm position của group
+          newPos.add(layerGroup.position);
+          
+          // Attach về cubeRoot
+          cubeRoot.attach(o); 
+          
+          // Set position mới đã transform
+          o.position.copy(newPos);
+          
+          // Snap về grid gần nhất
+          o.position.x = Math.max(-1, Math.min(1, Math.round(o.position.x / spacing))) * spacing;
+          o.position.y = Math.max(-1, Math.min(1, Math.round(o.position.y / spacing))) * spacing;
+          o.position.z = Math.max(-1, Math.min(1, Math.round(o.position.z / spacing))) * spacing;
+        });
+        
         scene.remove(layerGroup);
         layerGroup = null; picked = null; dragAxis = null;
+        
+        // Validate tất cả positions sau khi xoay
+        validateCubePositions();
       }
       controls.enabled = true;
     }
@@ -158,6 +550,82 @@
       renderer.render(scene, camera);
     }
     animate();
+    
+    // EMERGENCY RESET - Gọi ngay để fix lỗi cube bị mất/duplicate
+    setTimeout(() => {
+      console.log('Auto-resetting Rubik to fix corruption...');
+      resetRubikToSolved();
+    }, 1000);
+    
+    // TEST FUNCTION: Xoay từng tầng riêng biệt để debug
+    window.testLayerRotation = function(layer, axis, angle) {
+      console.log(`=== TESTING ${layer} layer rotation around ${axis} axis ===`);
+      
+      // Tạo group cho tầng test
+      const testGroup = new THREE.Group();
+      scene.add(testGroup);
+      
+      // Xác định tầng cần test
+      let sliceAxis, sliceValue;
+      switch(layer) {
+        case 'L': sliceAxis = 'x'; sliceValue = -1; break;
+        case 'M': sliceAxis = 'x'; sliceValue = 0; break;
+        case 'R': sliceAxis = 'x'; sliceValue = 1; break;
+        case 'U': sliceAxis = 'y'; sliceValue = 1; break;
+        case 'E': sliceAxis = 'y'; sliceValue = 0; break;
+        case 'D': sliceAxis = 'y'; sliceValue = -1; break;
+        case 'F': sliceAxis = 'z'; sliceValue = 1; break;
+        case 'S': sliceAxis = 'z'; sliceValue = 0; break;
+        case 'B': sliceAxis = 'z'; sliceValue = -1; break;
+      }
+      
+      // Di chuyển group đến vị trí tầng
+      if(sliceAxis === 'x') testGroup.position.set(sliceValue*spacing,0,0);
+      if(sliceAxis === 'y') testGroup.position.set(0,sliceValue*spacing,0);
+      if(sliceAxis === 'z') testGroup.position.set(0,0,sliceValue*spacing);
+      
+      // Chọn cube thuộc tầng
+      let selectedCount = 0;
+      cubeRoot.children.forEach(o => {
+        const oValue = Math.round(o.position[sliceAxis] / spacing);
+        if(oValue === sliceValue) {
+          testGroup.attach(o);
+          selectedCount++;
+        }
+      });
+      
+      console.log(`Selected ${selectedCount} cubes for ${layer} layer`);
+      
+      // Xoay tầng
+      const rotationAxis = axis.toLowerCase();
+      testGroup.rotation[rotationAxis] = angle * Math.PI / 180;
+      
+      // Trả cube về root sau 2 giây
+      setTimeout(() => {
+        const children = [...testGroup.children];
+        children.forEach(o => {
+          cubeRoot.attach(o);
+          // Snap position
+          o.position.x = Math.max(-1, Math.min(1, Math.round(o.position.x / spacing))) * spacing;
+          o.position.y = Math.max(-1, Math.min(1, Math.round(o.position.y / spacing))) * spacing;
+          o.position.z = Math.max(-1, Math.min(1, Math.round(o.position.z / spacing))) * spacing;
+        });
+        scene.remove(testGroup);
+        console.log(`Test rotation complete for ${layer} layer`);
+      }, 2000);
+    };
+    
+    // Hướng dẫn sử dụng test function
+    console.log('TEST COMMANDS AVAILABLE:');
+    console.log('testLayerRotation("L", "x", 90)  // Test L layer');
+    console.log('testLayerRotation("M", "x", 90)  // Test M layer');
+    console.log('testLayerRotation("R", "x", 90)  // Test R layer');
+    console.log('testLayerRotation("U", "y", 90)  // Test U layer');
+    console.log('testLayerRotation("E", "y", 90)  // Test E layer');
+    console.log('testLayerRotation("D", "y", 90)  // Test D layer');
+    console.log('testLayerRotation("F", "z", 90)  // Test F layer');
+    console.log('testLayerRotation("S", "z", 90)  // Test S layer');
+    console.log('testLayerRotation("B", "z", 90)  // Test B layer');
   </script>
 </head>
 <body>

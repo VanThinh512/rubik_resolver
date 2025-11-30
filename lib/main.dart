@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'dart:io';
+import 'package:flutter/services.dart' as services;
 
 void main() {
   runApp(const MyApp());
@@ -25,6 +27,7 @@ class RubikViewerPage extends StatefulWidget {
 
 class _RubikViewerPageState extends State<RubikViewerPage> {
   late final WebViewController _controller;
+  HttpServer? _server;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +38,7 @@ class _RubikViewerPageState extends State<RubikViewerPage> {
   @override
   void initState() {
     super.initState();
+    _startAssetServer();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF202025))
@@ -48,6 +52,34 @@ class _RubikViewerPageState extends State<RubikViewerPage> {
         ),
       )
       ..loadFlutterAsset('assets/rubik/index.html');
+  }
+
+  Future<void> _startAssetServer() async {
+    try {
+      _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 33033);
+      _server!.listen((HttpRequest req) async {
+        final p = req.uri.path;
+        if (p.startsWith('/assets/models/cubelets/')) {
+          final name = p.split('/').last;
+          final assetPath = 'assets/models/cubelets/$name';
+          try {
+            final data = await services.rootBundle.load(assetPath);
+            req.response.headers.set('Access-Control-Allow-Origin', '*');
+            req.response.headers.contentType = ContentType('model', 'gltf-binary');
+            req.response.add(data.buffer.asUint8List());
+          } catch (_) {
+            req.response.statusCode = 404;
+          } finally {
+            await req.response.close();
+          }
+        } else {
+          req.response.statusCode = 404;
+          await req.response.close();
+        }
+      });
+    } catch (e) {
+      debugPrint('Asset server error: $e');
+    }
   }
 }
 

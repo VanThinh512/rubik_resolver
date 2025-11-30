@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Rubik 3D - SIMPLE VERSION</title>
+  <style>
+    html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#202025; }
+    canvas { display:block; width:100%; height:100%; touch-action:none; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.158.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    
+    console.log('=== RUBIK SIMPLE VERSION - STARTING FROM SCRATCH ===');
+    
+    // Setup cơ bản
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x202025);
+    
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(8, 8, 12);
+    
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+    
+    // Controls đơn giản
+    const controls = {
+      enabled: true,
+      update() {}
+    };
+    
+    // Lighting
+    scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.8);
+    dl.position.set(5, 10, 7);
+    scene.add(dl);
+    
+    // Colors cho Rubik
+    const colors = {
+      U: 0xffffff, // Trắng
+      D: 0xffff00, // Vàng
+      F: 0x00ff00, // Xanh lá
+      B: 0x0000ff, // Xanh dương
+      R: 0xff0000, // Đỏ
+      L: 0xff8000  // Cam
+    };
+    
+    // Tạo Rubik 3x3x3 đơn giản
+    const cubeSize = 0.95;
+    const spacing = 1.0;
+    const cubes = [];
+    const cubeGroup = new THREE.Group();
+    scene.add(cubeGroup);
+    
+    // Tạo 27 cube ở vị trí chuẩn [-1,0,+1]
+    for(let x = -1; x <= 1; x++) {
+      for(let y = -1; y <= 1; y++) {
+        for(let z = -1; z <= 1; z++) {
+          const geom = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
+          const mats = [
+            new THREE.MeshLambertMaterial({ color: colors.R }), // +X
+            new THREE.MeshLambertMaterial({ color: colors.L }), // -X
+            new THREE.MeshLambertMaterial({ color: colors.U }), // +Y
+            new THREE.MeshLambertMaterial({ color: colors.D }), // -Y
+            new THREE.MeshLambertMaterial({ color: colors.F }), // +Z
+            new THREE.MeshLambertMaterial({ color: colors.B })  // -Z
+          ];
+          
+          const cube = new THREE.Mesh(geom, mats);
+          cube.position.set(x * spacing, y * spacing, z * spacing);
+          cube.userData = { originalPos: {x, y, z} };
+          
+          cubes.push(cube);
+          cubeGroup.add(cube);
+          
+          console.log(`Created cube at (${x},${y},${z})`);
+        }
+      }
+    }
+    
+    console.log(`Total cubes created: ${cubes.length}`);
+    
+    // Raycaster để click
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    
+    function onMouseMove(event) {
+      mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+    }
+    
+    function onMouseClick(event) {
+      raycaster.setFromCamera(mouse, camera);
+      const intersects = raycaster.intersectObjects(cubes);
+      
+      if(intersects.length > 0) {
+        const clickedCube = intersects[0].object;
+        const face = intersects[0].face;
+        
+        console.log(`Clicked cube at ${clickedCube.position.x},${clickedCube.position.y},${clickedCube.position.z}`);
+        console.log(`Face normal: ${face.normal.x},${face.normal.y},${face.normal.z}`);
+        
+        // Xác định tầng dựa vào face normal và vị trí
+        rotateLayer(clickedCube, face);
+      }
+    }
+    
+    function rotateLayer(cube, face) {
+      // Xác định trục và tầng dựa vào face normal
+      const normal = face.normal.clone();
+      const axis = Math.abs(normal.x) > 0.5 ? 'x' : Math.abs(normal.y) > 0.5 ? 'y' : 'z';
+      const layer = Math.round(cube.position[axis] / spacing);
+      
+      console.log(`Rotating layer ${layer} around ${axis} axis`);
+      
+      // Tìm tất cả cube trong tầng đó
+      const layerCubes = cubes.filter(c => Math.round(c.position[axis] / spacing) === layer);
+      console.log(`Found ${layerCubes.length} cubes in layer`);
+      
+      // Tạo group để xoay
+      const group = new THREE.Group();
+      scene.add(group);
+      
+      // Move cubes vào group
+      layerCubes.forEach(cube => {
+        const worldPos = new THREE.Vector3();
+        cube.getWorldPosition(worldPos);
+        cubeGroup.remove(cube);
+        group.add(cube);
+        cube.position.copy(worldPos);
+      });
+      
+      // Xoay 90 độ
+      const targetRotation = Math.PI / 2;
+      
+      // Animation đơn giản
+      let currentRotation = 0;
+      const animate = () => {
+        if(currentRotation < targetRotation) {
+          const delta = 0.02;
+          currentRotation += delta;
+          if(currentRotation > targetRotation) currentRotation = targetRotation;
+          
+          group.rotation[axis] = currentRotation;
+          requestAnimationFrame(animate);
+        } else {
+          // Hoàn thành xoay - trả cube về
+          finishRotation(group, axis, layer);
+        }
+      };
+      
+      animate();
+    }
+    
+    function finishRotation(group, axis, layer) {
+      const children = [...group.children];
+      
+      children.forEach(cube => {
+        // Lấy world position sau xoay
+        const worldPos = new THREE.Vector3();
+        cube.getWorldPosition(worldPos);
+        
+        // Trả về cubeGroup
+        group.remove(cube);
+        cubeGroup.add(cube);
+        
+        // Áp dụng rotation matrix đúng
+        const original = cube.position.clone();
+        let newPos = new THREE.Vector3();
+        
+        if(axis === 'x') {
+          // Xoay quanh X: (x,y,z) -> (x, -z, y) cho 90°
+          newPos.x = worldPos.x;
+          newPos.y = worldPos.z;
+          newPos.z = -worldPos.y;
+        } else if(axis === 'y') {
+          // Xoay quanh Y: (x,y,z) -> (z, y, -x) cho 90°
+          newPos.x = worldPos.z;
+          newPos.y = worldPos.y;
+          newPos.z = -worldPos.x;
+        } else {
+          // Xoay quanh Z: (x,y,z) -> (-y, x, z) cho 90°
+          newPos.x = -worldPos.y;
+          newPos.y = worldPos.x;
+          newPos.z = worldPos.z;
+        }
+        
+        // Snap về grid
+        cube.position.x = Math.round(newPos.x / spacing) * spacing;
+        cube.position.y = Math.round(newPos.y / spacing) * spacing;
+        cube.position.z = Math.round(newPos.z / spacing) * spacing;
+        
+        console.log(`Cube moved from (${worldPos.x.toFixed(2)},${worldPos.y.toFixed(2)},${worldPos.z.toFixed(2)}) to (${cube.position.x},${cube.position.y},${cube.position.z})`);
+      });
+      
+      scene.remove(group);
+      console.log('Rotation complete');
+    }
+    
+    // Event listeners
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('click', onMouseClick);
+    
+    // Resize handler
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+    
+    // Animation loop
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    
+    animate();
+    
+    console.log('=== RUBIK SIMPLE VERSION - READY ===');
+    console.log('Click on any cube to rotate its layer!');
+  </script>
+</head>
+<body>
+</body>
+</html>
